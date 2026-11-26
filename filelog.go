@@ -110,9 +110,17 @@ func NewFileLogWriter(fname string, rotate bool, daily bool) *FileLogWriter {
 					}
 				}
 
-				// Sanitize newlines
+				// Sanitize newlines. Use a local copy of the record rather than
+				// mutating the shared record, which may be dispatched to multiple
+				// writers concurrently.
 				if w.sanitize {
-					rec.Message = strings.Replace(rec.Message, "\n", "\\n", -1)
+					rec = &LogRecord{
+						Level:    rec.Level,
+						Created:  rec.Created,
+						Source:   rec.Source,
+						Message:  strings.Replace(rec.Message, "\n", "\\n", -1),
+						Category: rec.Category,
+					}
 				}
 
 				// Perform the write

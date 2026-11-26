@@ -16,12 +16,9 @@ const (
 )
 
 type formatCacheType struct {
-	LastUpdateSeconds    int64
 	shortTime, shortDate string
 	longTime, longDate   string
 }
-
-var formatCache = &formatCacheType{}
 
 // Known format codes:
 // %T - Time (15:04:05 MST)
@@ -45,26 +42,19 @@ func FormatLogRecord(format string, rec *LogRecord) string {
 	// fmt.Println(rec.Created.Nanosecond() / 1000000)
 
 	out := bytes.NewBuffer(make([]byte, 0, 64))
-	secs := rec.Created.UnixNano() / 1e9
-	// unixNano := rec.Created.UnixNano()
 
-	cache := *formatCache
-	// if cache.LastUpdateSeconds != unixNano {
+	// The date/time pieces are computed locally because a package-global cache
+	// was written on every call and read concurrently by each writer goroutine,
+	// which is a data race when more than one filter is active.
 	month, day, year := rec.Created.Month(), rec.Created.Day(), rec.Created.Year()
 	hour, minute, second, msecond := rec.Created.Hour(), rec.Created.Minute(),
 		rec.Created.Second(), (rec.Created.Nanosecond() / 1000000)
-	// zone, _ := rec.Created.Zone()
-	updated := &formatCacheType{
-		LastUpdateSeconds: secs,
-		shortTime:         fmt.Sprintf("%02d:%02d", hour, minute),
-		shortDate:         fmt.Sprintf("%02d/%02d/%02d", day, month, year%100),
-		// longTime:          fmt.Sprintf("%02d:%02d:%02d.%d %s", hour, minute, second, msecond, zone),
-		longTime: fmt.Sprintf("%02d:%02d:%02d.%03d", hour, minute, second, msecond),
-		longDate: fmt.Sprintf("%04d/%02d/%02d", year, month, day),
+	cache := formatCacheType{
+		shortTime: fmt.Sprintf("%02d:%02d", hour, minute),
+		shortDate: fmt.Sprintf("%02d/%02d/%02d", day, month, year%100),
+		longTime:  fmt.Sprintf("%02d:%02d:%02d.%03d", hour, minute, second, msecond),
+		longDate:  fmt.Sprintf("%04d/%02d/%02d", year, month, day),
 	}
-	cache = *updated
-	formatCache = updated
-	// }
 
 	// Split the string into pieces by % signs
 	pieces := bytes.Split([]byte(format), []byte{'%'})
@@ -91,10 +81,11 @@ func FormatLogRecord(format string, rec *LogRecord) string {
 			case 'M':
 				out.WriteString(rec.Message)
 			case 'C':
-				if len(rec.Category) == 0 {
-					rec.Category = "DEFAULT"
+				category := rec.Category
+				if len(category) == 0 {
+					category = "DEFAULT"
 				}
-				out.WriteString(rec.Category)
+				out.WriteString(category)
 			}
 			if len(piece) > 1 {
 				out.Write(piece[1:])
